@@ -1,0 +1,165 @@
+@import "tailwindcss";
+
+:root {
+  --brand: #537cf4;
+  --brand-hover: #436ce0;
+  --editor-accent: #146c43;
+}
+
+body {
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: #ffffff;
+  color: #1f2937;
+}
+
+/* log-memo-v2 canvas editor modal styles (used by public/editor.js) */
+.lm-editor-host .editor-root {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+.lm-editor-host .editor-bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+  background: #f8fafc;
+  border-bottom: 1px solid #e2e8f0;
+}
+.lm-editor-host .row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.lm-editor-host .fav-tools {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.lm-editor-host .toolbtn {
+  background: #e2e8f0;
+  color: #0f172a;
+  border: 0;
+  border-radius: 8px;
+  min-height: 34px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lm-editor-host .toolbtn.on {
+  background: var(--brand);
+  color: #ffffff;
+}
+.lm-editor-host .toolbtn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.lm-editor-host .canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #0f172a;
+  padding: 8px;
+  overflow: hidden;
+}
+.lm-editor-host canvas.editor {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  background: #ffffff;
+  border: 1px solid #475569;
+  border-radius: 8px;
+  touch-action: none;
+}
+.lm-editor-host .tool-panel,
+.lm-editor-host .style-panel {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  right: 8px;
+  z-index: 25;
+  max-height: calc(100% - 16px);
+  overflow-y: auto;
+  background: #f8fafc;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  font-size: 12px;
+}
+.lm-editor-host .tool-panel .row {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 6px;
+}
+.lm-editor-host .tool-group {
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  margin: 8px 0 4px;
+}
+.lm-editor-host .style-panel label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 3px 6px;
+}
+.lm-editor-host .style-panel select,
+.lm-editor-host .style-panel input[type="text"] {
+  border: 1px solid #cbd5e1;
+  border-radius: 5px;
+  padding: 2px 5px;
+  font-size: 12px;
+}
+.lm-editor-host .card {
+  background: #ffffff;
+  border-top: 1px solid #e2e8f0;
+  padding: 10px;
+  max-height: 36%;
+  overflow: auto;
+  font-size: 12px;
+}
+.lm-editor-host table.grid {
+  border-collapse: collapse;
+  margin-top: 6px;
+}
+.lm-editor-host table.grid td {
+  border: 1px solid #cbd5e1;
+  padding: 2px;
+}
+.lm-editor-host table.grid input {
+  border: 0;
+  font-size: 12px;
+  padding: 4px;
+  outline: none;
+}
+.lm-editor-host button.sub.small {
+  background: #e2e8f0;
+  color: #0f172a;
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lm-editor-host .muted {
+  color: #64748b;
+  font-size: 11px;
+}
