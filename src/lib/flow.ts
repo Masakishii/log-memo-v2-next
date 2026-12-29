@@ -26,6 +26,83 @@ export interface DiscordPostResult {
   messageId: string | null;
   channelId: string | null;
   threadId: string | null;
+  threadError?: string | null;
+}
+
+/**
+ * Create a Discord public thread using a Bot Token via Webhook metadata (channel_id).
+ * If messageId is provided, attaches the thread to that existing message; otherwise creates
+ * a standalone PUBLIC_THREAD (type: 11) in the webhook's channel.
+ */
+export async function createDiscordThreadWithBot(
+  webhookUrl: string,
+  botToken: string,
+  threadName: string,
+  messageId?: string | null,
+  fetchFn: typeof fetch = fetch
+): Promise<{ threadId: string | null; error: string | null }> {
+  if (!webhookUrl || !botToken.trim()) {
+    return { threadId: null, error: 'Bot Token が未設定です' };
+  }
+  try {
+    const whRes = await fetchFn(webhookUrl, {
+      method: 'GET',
+      headers: { 'User-Agent': 'log-memo-v2-next/2.1' },
+    });
+    if (!whRes.ok) {
+      return { threadId: null, error: `Webhook情報取得失敗 (${whRes.status})` };
+    }
+    const whData = (await whRes.json().catch(() => ({}))) as { channel_id?: string };
+    const channelId = whData.channel_id ? String(whData.channel_id) : null;
+    if (!channelId) {
+      return { threadId: null, error: 'Webhookからchannel_idを取得できませんでした' };
+    }
+
+    const headers = {
+      'Content-Type': 'application/json',
+      Authorization: `Bot ${botToken.trim()}`,
+      'User-Agent': 'log-memo-v2-next/2.1',
+    };
+    const safeName = threadName.slice(0, 100) || 'メモスレッド';
+
+    // 1) Try attaching to existing message if messageId is available
+    if (messageId) {
+      const mRes = await fetchFn(
+        `https://discord.com/api/v10/channels/${channelId}/messages/${messageId}/threads`,
+        {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ name: safeName, auto_archive_duration: 10080 }),
+        }
+      );
+      if (mRes.ok) {
+        const tData = (await mRes.json().catch(() => ({}))) as { id?: string };
+        if (tData.id) return { threadId: String(tData.id), error: null };
+      }
+    }
+
+    // 2) Fallback: create a standalone public thread (type: 11) in the channel
+    const cRes = await fetchFn(`https://discord.com/api/v10/channels/${channelId}/threads`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: safeName,
+        type: 11, // GUILD_PUBLIC_THREAD
+        auto_archive_duration: 10080,
+      }),
+    });
+    if (cRes.ok) {
+      const tData = (await cRes.json().catch(() => ({}))) as { id?: string };
+      if (tData.id) return { threadId: String(tData.id), error: null };
+    }
+    const errText = (await cRes.text().catch(() => '')).slice(0, 160);
+    return {
+      threadId: null,
+      error: `Botスレッド作成失敗 (${cRes.status})${errText ? ': ' + errText : ''}`,
+    };
+  } catch (e) {
+    return { threadId: null, error: `Botスレッド作成例外: ${String((e as Error)?.message || e)}` };
+  }
 }
 
 export function buildDiscordThreadName(memo: MemoRecord, genreLabel?: string): string {
@@ -67,10 +144,6 @@ function appendQuery(baseUrl: string, params: Record<string, string>): string {
 
 /**
  * Post a message (with optional files) to a Discord Webhook.
- * Supports:
- * - Posting into an existing thread via `threadId` (?wait=true&thread_id=...)
- * - Creating a new Forum channel thread via `threadName` (payload_json.thread_name)
- * - Auto-retry without `thread_name` when mode is 'auto' and target is a standard text channel
  */
 export async function postToDiscord(
   webhookUrl: string,
@@ -132,7 +205,6 @@ export async function postToDiscord(
     if (res.ok) {
       createdForumThread = true;
     } else if (mode === 'auto' && (res.status === 400 || res.status === 404)) {
-      // Standard text channel rejects thread_name; retry cleanly without thread_name
       res = await sendOnce({ content }, null);
     }
   } else {
@@ -152,8 +224,9 @@ export async function postToDiscord(
   const channelId = data.channel_id ? String(data.channel_id) : null;
 
   let resolvedThreadId: string | null = existingThreadId || null;
+  let threadError: string | null = null;
+
   if (createdForumThread && channelId) {
-    // For Forum channel webhooks, the returned channel_id IS the newly created thread ID.
     resolvedThreadId = channelId;
   } else if (
     !resolvedThreadId &&
@@ -163,7 +236,6 @@ export async function postToDiscord(
     messageId &&
     options.threadName
   ) {
-    // Standard text channel + Bot Token: create a public thread attached to the posted message
     try {
       const tRes = await fetchFn(
         `https://discord.com/api/v10/channels/${channelId}/messages/${messageId}/threads`,
@@ -176,20 +248,23 @@ export async function postToDiscord(
           },
           body: JSON.stringify({
             name: options.threadName.slice(0, 100),
-            auto_archive_duration: 10080, // 7 days
+            auto_archive_duration: 10080,
           }),
         }
       );
       if (tRes.ok) {
         const tData = (await tRes.json().catch(() => ({}))) as { id?: string };
         if (tData.id) resolvedThreadId = String(tData.id);
+      } else {
+        const errText = (await tRes.text().catch(() => '')).slice(0, 160);
+        threadError = `Botスレッド作成失敗 (${tRes.status})${errText ? ': ' + errText : ''}`;
       }
-    } catch {
-      // Non-fatal: message was already posted; fallback continues without thread_id
+    } catch (e) {
+      threadError = `Botスレッド作成例外: ${String((e as Error)?.message || e)}`;
     }
   }
 
-  return { messageId, channelId, threadId: resolvedThreadId };
+  return { messageId, channelId, threadId: resolvedThreadId, threadError };
 }
 
 function recordFailure(memo: MemoRecord, step: FlowStep, err: unknown) {
@@ -320,6 +395,14 @@ export async function runFlow(
       if (result?.threadId) {
         memo.discordThreadId = result.threadId;
         activeThreadId = result.threadId;
+        memo.state.failures = (memo.state.failures || []).filter((f) => f.step !== 'discordThread');
+      } else if (result?.threadError) {
+        memo.state.failures = (memo.state.failures || []).filter((f) => f.step !== 'discordThread');
+        memo.state.failures.push({
+          step: 'discordThread',
+          reason: result.threadError.slice(0, 300),
+          at: new Date().toISOString(),
+        });
       }
       memo.state.discordOriginalAt = new Date().toISOString();
       clearFailure(memo, 'discordOriginal');

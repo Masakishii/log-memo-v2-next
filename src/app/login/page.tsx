@@ -96,10 +96,21 @@ function LoginForm() {
           </button>
         </form>
 
-        <div className="pt-2 border-t border-gray-100 text-center">
-          <Link href="/register" className="text-xs font-bold text-[#537cf4] hover:underline">
-            アカウントをお持ちでない方（新規登録）
-          </Link>
+        <div className="pt-2 border-t border-gray-100 text-center space-y-2">
+          <div>
+            <Link href="/register" className="text-xs font-bold text-[#537cf4] hover:underline">
+              アカウントをお持ちでない方（新規登録）
+            </Link>
+          </div>
+          <div className="flex items-center justify-center gap-3 text-[11px] text-gray-400">
+            <Link href="/terms" className="hover:text-gray-600 hover:underline">
+              利用規約
+            </Link>
+            <span>・</span>
+            <Link href="/privacy" className="hover:text-gray-600 hover:underline">
+              プライバシーポリシー
+            </Link>
+          </div>
         </div>
       </div>
     </div>

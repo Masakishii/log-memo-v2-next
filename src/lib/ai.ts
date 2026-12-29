@@ -38,6 +38,12 @@ export function parseAiJson(text: string): AiResult {
   };
 }
 
+const GEMINI_MODELS = [
+  'gemini-flash-latest',
+  'gemini-2.5-flash',
+  'gemini-flash-lite-latest',
+];
+
 export async function organizeWithAi({
   provider,
   apiKey,
@@ -59,21 +65,42 @@ export async function organizeWithAi({
       { text: buildPrompt(memo, parentContext) },
     ];
     if (photoBase64) parts.push({ inline_data: { mime_type: 'image/png', data: photoBase64 } });
-    const res = await fetchFn(
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify({ contents: [{ parts }] }),
+
+    let lastStatus = 0;
+    let lastModel = GEMINI_MODELS[0];
+    let lastDetail = '';
+
+    for (const model of GEMINI_MODELS) {
+      lastModel = model;
+      const res = await fetchFn(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: { responseMimeType: 'application/json' },
+          }),
+        }
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const text =
+          data?.candidates?.[0]?.content?.parts
+            ?.map((p: { text?: string }) => p.text || '')
+            .join('') || '';
+        return parseAiJson(text);
       }
+      lastStatus = res.status;
+      lastDetail = (await res.text().catch(() => '')).slice(0, 140);
+      // Fallback to next model on 404 (not found), 429 (rate limit), or 503 (overloaded)
+      if (res.status !== 404 && res.status !== 429 && res.status !== 503) {
+        break;
+      }
+    }
+    throw new Error(
+      `Gemini API エラー (${lastStatus}, ${lastModel})${lastDetail ? ': ' + lastDetail : ''}`
     );
-    if (!res.ok) throw new Error(`Gemini API エラー (${res.status})`);
-    const data = await res.json();
-    const text =
-      data?.candidates?.[0]?.content?.parts
-        ?.map((p: { text?: string }) => p.text || '')
-        .join('') || '';
-    return parseAiJson(text);
   }
   if (provider === 'openai' || provider === 'claude') {
     throw new Error(

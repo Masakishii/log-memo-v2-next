@@ -6,6 +6,7 @@ import MemoComposer, { type ComposerDraftPayload } from '@/components/MemoCompos
 import ThreadTree from '@/components/ThreadTree';
 import MamezuEditorModal from '@/components/MamezuEditorModal';
 import SettingsModal from '@/components/SettingsModal';
+import { organizeWithAi } from '@/lib/ai';
 import {
   ALL_GENRE_ID,
   DEFAULT_GENRES,
@@ -169,7 +170,73 @@ export default function HomePage() {
         }),
       });
       const data = await res.json().catch(() => ({}));
-      const m = data.memo;
+      let m = data.memo;
+
+      // Browser-side fallback when VPS IP is geo-blocked by Gemini ("User location is not supported")
+      const aiFail = (m?.state?.failures || []).find(
+        (f: { step: string; reason: string }) =>
+          f.step === 'ai' && /User location is not supported|FAILED_PRECONDITION/i.test(f.reason || '')
+      );
+      if (
+        aiFail &&
+        browserSettings.aiProvider === 'gemini' &&
+        browserSettings.aiApiKey.trim() &&
+        !overrides?.skipAi
+      ) {
+        try {
+          setProgressSteps([
+            { label: '🤖 AI整理（ブラウザ直接実行中...）', state: 'running' },
+          ]);
+          const aiResult = await organizeWithAi({
+            provider: 'gemini',
+            apiKey: browserSettings.aiApiKey.trim(),
+            memo: m,
+          });
+          const nextFailures = (m.state?.failures || []).filter(
+            (f: { step: string }) => f.step !== 'ai'
+          );
+          const putRes = await fetch(`/api/memos/${memoId}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              aiResult,
+              state: {
+                ...m.state,
+                aiAt: new Date().toISOString(),
+                aiSkipped: null,
+                failures: nextFailures,
+              },
+            }),
+          });
+          if (putRes.ok) {
+            const putData = await putRes.json().catch(() => ({}));
+            if (putData.memo) m = putData.memo;
+            // Also post the AI result to Discord thread if Discord is enabled
+            if (
+              !overrides?.skipDiscord &&
+              onlyStep !== 'ai' &&
+              browserSettings.discordWebhookUrl.trim()
+            ) {
+              const dRes = await fetch(`/api/memos/${memoId}/run-flow`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  webhookUrl: browserSettings.discordWebhookUrl,
+                  discordChannelMode: browserSettings.discordChannelMode,
+                  discordBotToken: browserSettings.discordBotToken,
+                  discordAutoThread: browserSettings.discordAutoThread,
+                  onlyStep: 'discordAi',
+                }),
+              });
+              const dData = await dRes.json().catch(() => ({}));
+              if (dData.memo) m = dData.memo;
+            }
+          }
+        } catch {
+          // Keep original server error state if browser fallback also fails
+        }
+      }
+
       const steps: ProgressStep[] = [{ label: '💾 保存', state: 'ok' }];
       if (m?.state?.discordOriginalAt) {
         steps.push({

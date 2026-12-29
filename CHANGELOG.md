@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## v2.1.5 (2026-12-29) — 既存親メモへのDiscordスレッド自動作成 ＆ Gemini地域制限ブラウザフォールバック
+- **既存親メモのDiscordスレッド化**: Bot Token 設定前に投稿済みの親メモに対して経過・返信を追加した場合でも、`GET webhookUrl` でチャンネルIDを取得し Bot API で公開スレッド（既存メッセージ紐付け／新規公開スレッド）を自動作成してから同一スレッド内へ返信を投稿するよう改善。Bot スレッド作成エラー時は画面に原因を表示。
+- **Gemini 地域制限フォールバック**: VPS の IP が `User location is not supported`（HTTP 400）で弾かれた場合、自動的にユーザーのブラウザから直接 Gemini API を呼び出して整理結果を保存・Discord スレッド投稿まで完了するフォールバックを追加。
+
+## v2.1.4 (2026-12-29) — Gemini API 404 エラー修正（モデル自動フォールバック対応）
+- **Gemini モデル更新**: 廃止により 404 となっていた `gemini-2.0-flash` を、`memo-app` で動作実績のある `gemini-flash-latest` → `gemini-2.5-flash` → `gemini-flash-lite-latest` の自動フォールバック方式に変更し、`responseMimeType: 'application/json'` を指定して JSON 出力を安定化。
+
+## v2.1.3 (2026-12-29) — 利用規約（`/terms`）・プライバシーポリシー（`/privacy`）公開ページ追加
+- **公開ページ追加**: Discord Developer Portal の Terms of Service URL / Privacy Policy URL にそのまま登録できる未ログイン閲覧対応の `/terms`（`src/app/terms/page.tsx`）と `/privacy`（`src/app/privacy/page.tsx`）を追加。ログイン画面下部にリンクを配置。
+- **ドキュメント同梱**: 同内容の `docs/TERMS.md`・`docs/PRIVACY.md` を追加。
+
 ## v2.1.2 (2026-12-29) — マスター／管理者／一般のアカウント削除権限階層
 - **権限階層の導入**:
   - **👑 マスター（`admin`）**: 他の管理者アカウントおよび一般アカウントを完全削除可能（メモ・添付・設定も残存なく削除。マスター自身は削除不可）。

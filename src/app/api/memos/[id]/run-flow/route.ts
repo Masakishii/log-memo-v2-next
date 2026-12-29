@@ -3,7 +3,12 @@ import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUserFromRequest } from '@/lib/auth';
 import { ATTACH_DIR, ensureStoreReady, memoTags } from '@/lib/store';
-import { runFlow, type FlowStep } from '@/lib/flow';
+import {
+  buildDiscordThreadName,
+  createDiscordThreadWithBot,
+  runFlow,
+  type FlowStep,
+} from '@/lib/flow';
 import { organizeWithAi } from '@/lib/ai';
 import { formatThreadBreadcrumb, getAncestorChain } from '@/lib/tree';
 import type { DiscordChannelMode, MemoAttachment } from '@/lib/types';
@@ -27,7 +32,6 @@ export async function POST(
   const genreObj = genres.find((g) => g.id === memo.genreId);
   const genreLabel = genreObj ? `${genreObj.icon} ${genreObj.name}` : memo.genreId;
 
-  // Resolve ancestor chain, breadcrumb, and existing Discord thread ID from root/ancestors
   const chain = getAncestorChain(allMemos, memo.id);
   const breadcrumb = formatThreadBreadcrumb(chain);
   const rootMemo = chain[0] || memo;
@@ -53,14 +57,14 @@ export async function POST(
   };
   const readFile = readFileFor(memoId);
 
-  // If this is a thread reply and Discord posting is enabled, but the root memo hasn't created a
-  // Discord thread yet, post the root memo first so this progress update lands inside its thread.
   const webhookUrl = String(data.webhookUrl || '');
   const discordChannelMode = String(data.discordChannelMode || 'auto') as DiscordChannelMode;
   const discordBotToken = String(data.discordBotToken || '');
   const discordAutoThread = data.discordAutoThread !== false;
   let resolvedThreadId = existingThreadId;
+  let preThreadError: string | null = null;
 
+  // If this is a thread reply and Discord posting is enabled, ensure the root memo has a Discord thread!
   if (
     !data.skipDiscord &&
     (!data.onlyStep || data.onlyStep === 'discordOriginal') &&
@@ -68,39 +72,67 @@ export async function POST(
     discordAutoThread &&
     memo.parentId != null &&
     !resolvedThreadId &&
-    rootMemo.id !== memo.id &&
-    !rootMemo.state?.discordOriginalAt
+    rootMemo.id !== memo.id
   ) {
     const rootGenreObj = genres.find((g) => g.id === rootMemo.genreId);
     const rootGenreLabel = rootGenreObj ? `${rootGenreObj.icon} ${rootGenreObj.name}` : rootMemo.genreId;
-    const rootUpdated = await runFlow(
-      rootMemo,
-      {
-        webhookUrl,
-        discordChannelMode,
-        discordBotToken,
-        discordAutoThread: true,
-        genreLabel: rootGenreLabel,
-        onlyStep: 'discordOriginal',
-        readFile: readFileFor(rootMemo.id),
-      },
-      {
-        save: async (rm) => {
-          await store.update(
-            rootMemo.id,
-            {
-              state: rm.state,
-              discordThreadId: rm.discordThreadId,
-              discordMessageId: rm.discordMessageId,
-            },
-            user.id
-          );
+
+    if (!rootMemo.state?.discordOriginalAt) {
+      // Case A: Root memo hasn't been posted yet -> post root memo first to create thread
+      const rootUpdated = await runFlow(
+        rootMemo,
+        {
+          webhookUrl,
+          discordChannelMode,
+          discordBotToken,
+          discordAutoThread: true,
+          genreLabel: rootGenreLabel,
+          onlyStep: 'discordOriginal',
+          readFile: readFileFor(rootMemo.id),
         },
+        {
+          save: async (rm) => {
+            await store.update(
+              rootMemo.id,
+              {
+                state: rm.state,
+                discordThreadId: rm.discordThreadId,
+                discordMessageId: rm.discordMessageId,
+              },
+              user.id
+            );
+          },
+        }
+      );
+      if (rootUpdated.discordThreadId) {
+        resolvedThreadId = rootUpdated.discordThreadId;
       }
-    );
-    if (rootUpdated.discordThreadId) {
-      resolvedThreadId = rootUpdated.discordThreadId;
+    } else if (discordBotToken.trim()) {
+      // Case B: Root memo was already posted earlier (before Bot Token was set) -> create thread now via Bot API
+      const tName = buildDiscordThreadName(rootMemo, rootGenreLabel);
+      const tRes = await createDiscordThreadWithBot(
+        webhookUrl,
+        discordBotToken,
+        tName,
+        rootMemo.discordMessageId
+      );
+      if (tRes.threadId) {
+        resolvedThreadId = tRes.threadId;
+        await store.update(rootMemo.id, { discordThreadId: tRes.threadId }, user.id);
+      } else if (tRes.error) {
+        preThreadError = tRes.error;
+      }
     }
+  }
+
+  if (preThreadError) {
+    memo.state.failures = (memo.state.failures || []).filter((f) => f.step !== 'discordThread');
+    memo.state.failures.push({
+      step: 'discordThread',
+      reason: preThreadError.slice(0, 300),
+      at: new Date().toISOString(),
+    });
+    await store.update(memoId, { state: memo.state }, user.id);
   }
 
   // NOTE: aiKey, webhookUrl, discordBotToken are used ONLY within this request and never saved or logged.

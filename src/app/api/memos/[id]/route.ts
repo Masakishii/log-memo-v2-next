@@ -30,7 +30,14 @@ export async function PUT(
 
   const data = (await req.json().catch(() => ({}))) as Record<string, unknown>;
   const input = sanitizeMemoInput({ ...cur, ...data, parentId: cur.parentId });
-  let updated = await store.update(memoId, input, user.id);
+  const patch: Record<string, unknown> = { ...input };
+  if (data.aiResult && typeof data.aiResult === 'object') {
+    patch.aiResult = data.aiResult;
+  }
+  if (data.state && typeof data.state === 'object') {
+    patch.state = { ...cur.state, ...(data.state as Record<string, unknown>) };
+  }
+  let updated = await store.update(memoId, patch, user.id);
   if (!updated) return NextResponse.json({ error: 'not found' }, { status: 404 });
 
   updated = await applyAttachments(
